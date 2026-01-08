@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>澳門巴士智能助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f0f2f5;
+        }
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .modal-enter {
+            animation: modalFadeIn 0.3s ease-out forwards;
+        }
+        @keyframes modalFadeIn {
+            from { opacity: 0; transform: scale(0.95) translateY(20px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        /* 路線卡片樣式 */
+        .route-card {
+            transition: all 0.2s ease;
+        }
+        .route-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+        .tag-badge {
+            font-size: 0.7rem;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+        }
+        .tag-recommend { background-color: #dbeafe; color: #1e40af; }
+        .tag-fast { background-color: #d1fae5; color: #065f46; }
+        .tag-transfer { background-color: #fef3c7; color: #92400e; }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-10 flex items-center justify-center">
+
+    <!-- 主搜索卡片 -->
+    <div class="w-full max-w-xl bg-white rounded-3xl shadow-2xl overflow-hidden border border-gray-100 transition-all">
+        <div class="h-2 bg-gradient-to-r from-blue-600 to-indigo-600"></div>
+        
+        <div class="p-8 text-center bg-white">
+            <div class="inline-flex p-3 rounded-2xl bg-blue-50 mb-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+            </div>
+            <h1 class="text-3xl font-extrabold text-gray-900">澳門巴士智能助手</h1>
+            <p class="text-gray-500 mt-2">請輸入您的起點與終點</p>
+        </div>
+
+        <div class="px-8 pb-10 space-y-6">
+            <div class="bg-gray-50 p-6 rounded-2xl space-y-4 border border-gray-100">
+                <div class="relative">
+                    <label class="text-xs font-bold text-blue-600 uppercase tracking-wider ml-1">起點站點</label>
+                    <input type="text" id="start-point" placeholder="例如：關閘總站" 
+                        class="w-full mt-1 pl-4 pr-4 py-3 bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition shadow-sm">
+                </div>
+
+                <div class="flex justify-center -my-2 relative z-10">
+                    <button id="swap-btn" class="p-2 bg-white border border-gray-200 rounded-full shadow-sm hover:shadow-md transition text-gray-400 hover:text-blue-600 active:scale-90">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="relative">
+                    <label class="text-xs font-bold text-blue-600 uppercase tracking-wider ml-1">終點站點</label>
+                    <input type="text" id="end-point" placeholder="例如：路環市區" 
+                        class="w-full mt-1 pl-4 pr-4 py-3 bg-white border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition shadow-sm">
+                </div>
+            </div>
+
+            <button id="submit-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl transition-all shadow-lg flex items-center justify-center gap-3 active:scale-[0.98]">
+                <span class="text-lg">開始規劃路線</span>
+                <div id="loading-ui" class="hidden loading-spinner"></div>
+            </button>
+        </div>
+    </div>
+
+    <!-- 彈出式結果視窗 (Modal) -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div id="modal-content" class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden modal-enter flex flex-col max-h-[85vh]">
+            <!-- 彈窗頭部 -->
+            <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white z-10">
+                <h3 class="font-bold text-blue-800 flex items-center gap-2 text-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                    </svg>
+                    多方案建議
+                </h3>
+                <button id="close-modal" class="p-2 hover:bg-gray-100 rounded-full transition text-gray-400 hover:text-gray-600">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            
+            <!-- 彈窗內容 (可滾動) -->
+            <div class="p-6 overflow-y-auto bg-gray-50 flex-1">
+                <div id="ai-response-container" class="space-y-4">
+                    <!-- 這裡會動態插入卡片 -->
+                </div>
+            </div>
+
+            <!-- 彈窗底部 -->
+            <div class="px-6 py-4 bg-white border-t border-gray-100 text-center z-10">
+                <button id="close-modal-btn" class="w-full px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition shadow-md active:scale-[0.98]">
+                    完成
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 錯誤提示 -->
+    <div id="error-toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-6 py-3 bg-red-600 text-white rounded-full shadow-xl hidden flex items-center gap-2 z-50">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="error-msg"></span>
+    </div>
+
+    <script>
+        const apiKey = "AIzaSyCCXO-j-cyk0gsrEf9lrwUBuxSJL9rOsAU";
+        const MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent";
+
+        // 更新後的 System Prompt：要求輸出 JSON 格式
+        const SYSTEM_PROMPT = `你是一個專為澳門公共交通系統打造的人工智能助理。
+你已經完整解析了澳門巴士數據。你的任務是為使用者提供多種路線方案（至少 2 種，最多 3 種）。
+
+【重要】請嚴格按照以下 JSON 格式輸出，不要包含任何 Markdown 標記（如 \`\`\`json）：
+{
+  "options": [
+    {
+      "tag": "推薦方案", 
+      "route": "25 -> 26A",
+      "boarding": "關閘總站",
+      "dropoff": "連貫公路/威尼斯人",
+      "reason": "這是最快且班次最密集的選擇，雖然需要轉乘一次，但總耗時最短。"
+    },
+    {
+      "tag": "少轉乘",
+      "route": "25B",
+      "boarding": "關閘總站",
+      "dropoff": "連貫公路/巴黎人",
+      "reason": "一程直達，無需轉乘，適合攜帶行李的乘客。"
+    }
+  ]
+}
+
+"tag" 可以是：推薦方案、最快到達、轉乘最少、替代路線。
+請確保 JSON 格式合法。若無法解析為 JSON，請直接輸出純文字建議。`;
+
+        const startInput = document.getElementById('start-point');
+        const endInput = document.getElementById('end-point');
+        const submitBtn = document.getElementById('submit-btn');
+        const swapBtn = document.getElementById('swap-btn');
+        const modalOverlay = document.getElementById('modal-overlay');
+        const responseContainer = document.getElementById('ai-response-container');
+        const loadingUi = document.getElementById('loading-ui');
+        const closeModal = document.getElementById('close-modal');
+        const closeModalBtn = document.getElementById('close-modal-btn');
+        const errorToast = document.getElementById('error-toast');
+
+        // 渲染卡片函數
+        function renderCards(data) {
+            responseContainer.innerHTML = '';
+            
+            if (!data.options || data.options.length === 0) {
+                renderText("未能找到合適的路線，請嘗試其他站點。");
+                return;
+            }
+
+            data.options.forEach((opt, index) => {
+                // 決定標籤顏色
+                let tagClass = 'tag-recommend';
+                if (opt.tag.includes('快')) tagClass = 'tag-fast';
+                else if (opt.tag.includes('轉乘') || opt.tag.includes('少')) tagClass = 'tag-transfer';
+
+                const cardHTML = `
+                    <div class="route-card bg-white p-5 rounded-2xl border border-gray-100 shadow-sm mb-4">
+                        <div class="flex justify-between items-start mb-3">
+                            <span class="tag-badge ${tagClass} uppercase tracking-wide">${opt.tag}</span>
+                            <span class="text-xs text-gray-400 font-medium">方案 ${index + 1}</span>
+                        </div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="flex-1">
+                                <div class="text-sm text-gray-500 mb-1">乘坐路線</div>
+                                <div class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                    </svg>
+                                    ${opt.route}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-2 text-sm">
+                            <div class="flex items-start gap-2">
+                                <div class="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0"></div>
+                                <span class="text-gray-600"><span class="font-medium text-gray-900">上車：</span>${opt.boarding}</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                                <div class="w-2 h-2 rounded-full bg-red-400 mt-1.5 shrink-0"></div>
+                                <span class="text-gray-600"><span class="font-medium text-gray-900">下車：</span>${opt.dropoff}</span>
+                            </div>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-gray-50 text-xs text-gray-500 leading-relaxed bg-gray-50/50 p-2 rounded-lg">
+                            💡 ${opt.reason}
+                        </div>
+                    </div>
+                `;
+                responseContainer.insertAdjacentHTML('beforeend', cardHTML);
+            });
+        }
+
+        function renderText(text) {
+            // 清理 Markdown
+            const clean = text.replace(/```json/g, '').replace(/```/g, '').trim();
+            responseContainer.innerHTML = `
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 text-gray-700 leading-relaxed whitespace-pre-wrap">
+                    ${clean}
+                </div>
+            `;
+        }
+
+        function openModal() {
+            modalOverlay.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeModalFunc() {
+            modalOverlay.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
+        closeModal.onclick = closeModalFunc;
+        closeModalBtn.onclick = closeModalFunc;
+        modalOverlay.onclick = (e) => { if(e.target === modalOverlay) closeModalFunc(); };
+
+        swapBtn.onclick = () => {
+            const temp = startInput.value;
+            startInput.value = endInput.value;
+            endInput.value = temp;
+        };
+
+        async function callGemini(message) {
+            const payload = {
+                contents: [{ parts: [{ text: message }] }],
+                systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+                // 強制要求較低的隨機性以保證 JSON 格式穩定
+                generationConfig: {
+                    temperature: 0.2
+                }
+            };
+
+            const response = await fetch(`${MODEL_URL}?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) throw new Error("API 調用失敗");
+            const data = await response.json();
+            return data.candidates?.[0]?.content?.parts?.[0]?.text;
+        }
+
+        submitBtn.addEventListener('click', async () => {
+            const start = startInput.value.trim();
+            const end = endInput.value.trim();
+
+            if (!start || !end) {
+                showError("請完整輸入起點和終點");
+                return;
+            }
+
+            loadingUi.classList.remove('hidden');
+            submitBtn.disabled = true;
+            errorToast.classList.add('hidden');
+
+            try {
+                const prompt = `請規劃從「${start}」到「${end}」的巴士路線。請提供多種方案（如最快、轉乘最少）。請參考澳門巴士數據。`;
+                const resultText = await callGemini(prompt);
+                
+                openModal();
+                
+                // 嘗試解析 JSON
+                try {
+                    // 有時候 AI 會包裹在 ```json ... ``` 中，先嘗試清理
+                    let jsonStr = resultText.replace(/```json/g, '').replace(/```/g, '').trim();
+                    const data = JSON.parse(jsonStr);
+                    renderCards(data);
+                } catch (e) {
+                    console.log("JSON Parse Failed, falling back to text", e);
+                    renderText(resultText);
+                }
+
+            } catch (err) {
+                showError("服務暫時繁忙，請稍後再試");
+            } finally {
+                loadingUi.classList.add('hidden');
+                submitBtn.disabled = false;
+            }
+        });
+
+        function showError(msg) {
+            document.getElementById('error-msg').innerText = msg;
+            errorToast.classList.remove('hidden');
+            setTimeout(() => errorToast.classList.add('hidden'), 3000);
+        }
+    </script>
+</body>
+</html>
